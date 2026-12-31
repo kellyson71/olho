@@ -1,0 +1,9 @@
+<resources>
+    <style name="Olho" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#151D20</item>
+        <item name="android:windowSplashScreenBackground">#151D20</item>
+        <item name="android:colorAccent">#F6C433</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+    <color name="fundo">#09242B</color>
+</resources>

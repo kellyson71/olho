@@ -1,0 +1,12 @@
+camera.properties
+local.properties
+.gradle/
+build/
+*.apk
+.codex-*
+
+.kotlin/
+*.keystore
+PEDIDO.md
+CLAUDE.md
+pessoal.properties
