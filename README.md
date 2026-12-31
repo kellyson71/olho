@@ -1,9 +1,9 @@
 # Olho
 
-Aplicativo Android muito leve (cerca de 125 KB) que abre direto na câmera de casa. Feito para câmeras Yoosee e parecidas, com RTSP em H.265 por UDP.
+Aplicativo Android muito leve (cerca de 145 KB) que abre direto na câmera de casa. Feito para câmeras Yoosee e parecidas, com RTSP em H.265 por UDP.
 
 - Mostra na hora a última imagem e troca pelo vídeo ao vivo.
-- HD, som, zoom com dois dedos e reconexão automática.
+- HD, som, zoom com dois dedos ou toque duplo e reconexão automática.
 - Move a câmera (ONVIF, porta 5000): um toque anda um passo, segurar continua.
 - Encontra a câmera de novo se o roteador trocar o endereço dela.
 - Atualização pelas releases deste repositório.

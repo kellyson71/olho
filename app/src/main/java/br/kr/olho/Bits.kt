@@ -1,7 +1,7 @@
 // Versões nativas e leves de componentes do React Bits (https://reactbits.dev), © 2026 David Haz,
 // MIT + Commons Clause: ver LICENCA-REACTBITS.md. Uso dentro do app; não redistribuir os componentes à parte.
-// Veio de controle/Bits.kt, mas agora é própria: lá as peças passaram para a biblioteca do Google, aqui o app fica sem ela para abrir rápido.
-// Regra: desenho simples em Canvas e nenhum quadro gasto com o componente parado.
+// Parte veio de controle/Bits.kt; aqui o app fica sem bibliotecas, para abrir rápido.
+// Regra: com o vídeo no ar nada anima sozinho; só responde ao toque e volta a dormir.
 package br.kr.olho
 
 import android.animation.ValueAnimator
@@ -14,13 +14,12 @@ import android.view.animation.PathInterpolator
 import android.widget.*
 import kotlin.math.*
 
-/** Cor com função: amarelo confirma, vermelho cancela, DESTAQUE diz qual computador está na mão. */
+/** Cor com função: amarelo confirma, vermelho cancela, DESTAQUE marca o que está ligado. */
 object Tom {
     const val FUNDO = 0xFF202B2F.toInt(); const val POCO = 0xFF151D20.toInt(); const val PLACA = 0xFF33434A.toInt(); const val TRILHO = 0xFF172023.toInt()
     const val LINHA = 0xFF43555D.toInt(); const val SOMBRA = 0xFF10171A.toInt(); const val TINTA = 0xFFF3F0E7.toInt(); const val APAGADO = 0xFFA9B6B7.toInt(); const val ESCURO = 0xFF141B1E.toInt()
     const val AMARELO = 0xFFF6C433.toInt(); const val VERDE = 0xFF45CF97.toInt(); const val AMBAR = 0xFFFFA94D.toInt(); const val VERMELHO = 0xFFFF7D66.toInt()
-    const val MAC = 0xFFD9E0E3.toInt(); const val CACHY = 0xFF2ED1AE.toInt()
-    var DESTAQUE = CACHY
+    const val DESTAQUE = 0xFF2ED1AE.toInt()
 }
 private val D = Resources.getSystem().displayMetrics.density
 val Int.dp get() = (this * D + .5f).toInt()
@@ -51,53 +50,6 @@ class Mola(var x: Float, private val rigidez: Float, private val atrito: Float) 
         repeat(2) { v += ((alvo - x) * rigidez - v * atrito) * dt / 2; x += v * dt / 2 }
         if (abs(alvo - x) < .002f && abs(v) < .02f) { x = alvo; v = 0f; return false }
         return true
-    }
-}
-
-/** DotGrid: pontos que fogem do dedo, onda no toque e volta com mola. */
-class DotGrid(private val v: View) {
-    private val passo = 23f.dp; private var n = 0; private var w = 0; private var h = 0
-    private var bx = FloatArray(0); private var by = bx; private var ox = bx; private var oy = bx; private var vx = bx; private var vy = bx
-    private val faixas = 6; private var pts = Array(faixas) { FloatArray(0) }; private val qt = IntArray(faixas)
-    private val tintas = Array(faixas) { Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; val t = it / (faixas - 1f); strokeWidth = (3.2f + 3.6f * t).dp } }
-    init { cores() }
-    fun cores() = tintas.forEachIndexed { i, p -> p.color = mistura(0xFF2C3A40.toInt(), Tom.DESTAQUE, i / (faixas - 1f)) }
-    private var dx = 0f; private var dy = 0f; private var fx = 0f; private var fy = 0f; private var presenca = 0f; var dentro = false
-    private val ondas = ArrayList<FloatArray>()
-    private val relogio = Relogio(v, ::anda)
-    fun tamanho(lw: Int, lh: Int) {
-        if (lw == w && lh == h || lw == 0 || lh == 0) return
-        w = lw; h = lh; val c = (w / passo).toInt().coerceAtLeast(1); val l = (h / passo).toInt().coerceAtLeast(1); n = c * l
-        bx = FloatArray(n) { (w - (c - 1) * passo) / 2 + it % c * passo }; by = FloatArray(n) { (h - (l - 1) * passo) / 2 + it / c * passo }
-        ox = FloatArray(n); oy = FloatArray(n); vx = FloatArray(n); vy = FloatArray(n); pts = Array(faixas) { FloatArray(n * 2) }
-    }
-    fun dedo(x: Float, y: Float, mx: Float, my: Float) { dx = x; dy = y; fx += mx; fy += my; dentro = true; if (animado()) relogio.acorda() }
-    fun onda(x: Float, y: Float) { if (animado()) { if (ondas.size < 3) ondas += floatArrayOf(x, y, 0f); relogio.acorda() } }
-    private fun anda(dt: Float): Boolean {
-        val r = 110f.dp; var mexe = false; presenca += ((if (dentro) 1f else 0f) - presenca) * (1 - exp(-dt / .12f))
-        for (o in ondas) o[2] += dt * 620f.dp
-        val vel = hypot(fx, fy).coerceAtMost(40f.dp)
-        for (i in 0 until n) {
-            var ax = -ox[i] * 170 - vx[i] * 13; var ay = -oy[i] * 170 - vy[i] * 13
-            val ex = bx[i] + ox[i] - dx; val ey = by[i] + oy[i] - dy
-            if (vel > 0 && abs(ex) < r && abs(ey) < r) { val d = hypot(ex, ey); if (d < r) { val f = suave(1 - d / r) * vel * 95; val k = if (d > 1) 1 / d else 0f; ax += f * ex * k; ay += f * ey * k } }
-            for (o in ondas) { val px = bx[i] - o[0]; val py = by[i] - o[1]; val d = hypot(px, py); val u = (d - o[2]) / (30f.dp); if (abs(u) < 1.6f && d > 1) { val f = exp(-u * u) * (1 - o[2] / 330f.dp).coerceAtLeast(0f) * 2600f.dp; ax += f * px / d; ay += f * py / d } }
-            vx[i] += ax * dt; vy[i] += ay * dt; ox[i] += vx[i] * dt; oy[i] += vy[i] * dt
-            if (abs(ox[i]) + abs(oy[i]) > .25f || abs(vx[i]) + abs(vy[i]) > 4f) mexe = true
-        }
-        fx = 0f; fy = 0f; ondas.removeAll { it[2] > 340f.dp }
-        if (!mexe && !dentro && presenca < .02f) { presenca = 0f; ox.fill(0f); oy.fill(0f); vx.fill(0f); vy.fill(0f) }
-        // Com o dedo parado não há o que redesenhar: o próximo movimento acorda de novo.
-        return mexe || ondas.isNotEmpty() || (if (dentro) presenca < .97f else presenca > 0)
-    }
-    fun desenha(c: Canvas) {
-        qt.fill(0); val r = 120f.dp
-        for (i in 0 until n) {
-            val x = bx[i] + ox[i]; val y = by[i] + oy[i]; var e = (abs(ox[i]) + abs(oy[i])) / 16f.dp
-            if (presenca > 0) { val d = hypot(x - dx, y - dy); if (d < r) e = max(e, suave(1 - d / r) * .8f * presenca) }
-            val k = (e.coerceAtMost(1f) * (faixas - 1) + .5f).toInt(); pts[k][qt[k]++] = x; pts[k][qt[k]++] = y
-        }
-        for (k in 0 until faixas) if (qt[k] > 0) c.drawPoints(pts[k], 0, qt[k], tintas[k])
     }
 }
 
@@ -138,64 +90,99 @@ class SignalOrb(c: Context) : View(c) {
     }
 }
 
-/** RubberSegment: a borda da frente corre e a de trás vem esticando. */
-class RubberSegment(c: Context, itens: List<String>, private var atual: Int, private val icones: List<Int> = emptyList(), private val muda: (Int) -> Unit) : LinearLayout(c) {
-    private val e = Mola(0f, 420f, 34f); private val d = Mola(0f, 420f, 34f); private val p = Paint(Paint.ANTI_ALIAS_FLAG); private var x0 = 0f; private var pega = false
-    private val relogio = Relogio(this) { dt -> val a = e.anda(dt); val b = d.anda(dt); a || b }
-    init {
-        setWillNotDraw(false); setPadding(4.dp, 4.dp, 4.dp, 4.dp)
-        itens.forEachIndexed { i, s -> addView(TextView(c).apply { text = s; textSize = 14f; typeface = Typeface.create("sans-serif-medium", 0); gravity = Gravity.CENTER; isSingleLine = true; setOnClickListener { vai(i, true) }
-            icones.getOrNull(i)?.let { r -> setPadding(9.dp, 0, 7.dp, 0); compoundDrawablePadding = 1.dp; setCompoundDrawables(c.getDrawable(r)!!.mutate().apply { setBounds(0, 0, 17.dp, 17.dp) }, null, null, null) } }, LayoutParams(-2, -1, 1f)) }
-        pinta()
-    }
-    private fun pinta() { for (i in 0 until childCount) (getChildAt(i) as TextView).apply { setTextColor(if (i == atual) Tom.ESCURO else Tom.APAGADO); isSelected = i == atual; if (icones.isNotEmpty()) compoundDrawables[0]?.setTint(currentTextColor) } }
-    private fun vai(i: Int, avisa: Boolean) {
-        val f = getChildAt(i); val direita = f.left > e.x; e.alvo = f.left.toFloat(); d.alvo = f.right.toFloat()
-        if (animado()) { if (direita) d.v += 1500f.dp else e.v -= 1500f.dp; relogio.acorda() } else { e.x = e.alvo; d.x = d.alvo; invalidate() }
-        val mudou = i != atual; atual = i; pinta(); if (mudou && avisa) { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); muda(i) }
-    }
-    override fun onLayout(m: Boolean, l: Int, t: Int, r: Int, b: Int) { super.onLayout(m, l, t, r, b); if (m) getChildAt(atual).let { e.x = it.left.toFloat(); e.alvo = e.x; d.x = it.right.toFloat(); d.alvo = d.x } }
-    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) { x0 = ev.x; pega = ev.x in e.x..d.x }
-        return pega && ev.actionMasked == MotionEvent.ACTION_MOVE && abs(ev.x - x0) > 8f.dp
-    }
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(ev: MotionEvent): Boolean {
-        val f = getChildAt(atual); val dx = ev.x - x0; val w = f.width; val l = f.left + dx; val min = paddingLeft.toFloat(); val max = (width - paddingRight - w).toFloat()
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_MOVE -> {
-                fun borr(o: Float) = o * w * .55f / (w + .55f * abs(o))
-                e.x = if (l > max) max + borr(l - max) else l.coerceAtLeast(min); d.x = if (l < min) min + w - borr(min - l) else (l + w).coerceAtMost(max + w); e.v = 0f; d.v = 0f; invalidate() }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { val m = (e.x + d.x) / 2; vai((0 until childCount).minBy { abs((getChildAt(it).left + getChildAt(it).right) / 2 - m) }, true) }
-        }
-        return true
-    }
+/** Radar: anéis e varredura enquanto procura. Só gira visível. */
+class Radar(c: Context) : View(c) {
+    private val linha = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f.dp; color = alfa(Tom.DESTAQUE, .28f) }
+    private val feixe = Paint(Paint.ANTI_ALIAS_FLAG); private var giro = 0f
+    private val relogio = Relogio(this) { dt -> giro = (giro + dt * 200) % 360; true }
+    override fun onVisibilityAggregated(v: Boolean) { super.onVisibilityAggregated(v); if (v && animado()) relogio.acorda() }
+    override fun onSizeChanged(w: Int, h: Int, a: Int, b: Int) { feixe.shader = SweepGradient(w / 2f, h / 2f, intArrayOf(alfa(Tom.DESTAQUE, 0f), alfa(Tom.DESTAQUE, 0f), alfa(Tom.DESTAQUE, .55f)), floatArrayOf(0f, .7f, 1f)) }
     override fun onDraw(c: Canvas) {
-        p.color = Tom.TRILHO; c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 14f.dp, 14f.dp, p)
-        p.color = Tom.DESTAQUE; c.drawRoundRect(max(e.x, 3f.dp), paddingTop.toFloat(), min(d.x, width - 3f.dp), (height - paddingBottom).toFloat(), 10f.dp, 10f.dp, p)
+        val x = width / 2f; val y = height / 2f; val r = min(x, y) - 1f.dp
+        for (k in 1..3) c.drawCircle(x, y, r * k / 3, linha)
+        c.drawLine(x - r, y, x + r, y, linha); c.drawLine(x, y - r, x, y + r, linha)
+        c.save(); c.rotate(giro, x, y); c.drawCircle(x, y, r, feixe); c.restore()
     }
 }
 
-/** SquishSwitch: o botão estica com a velocidade. */
-class SquishSwitch(c: Context, rotulo: String, private var ligado: Boolean, icone: Int = 0, private val muda: (Boolean) -> Unit) : LinearLayout(c) {
-    private val m = Mola(if (ligado) 1f else 0f, 320f, 26f); private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val trilho = object : View(c) {
-        override fun onDraw(k: Canvas) {
-            val h = height.toFloat(); val i = 3f.dp; val t = h - 2 * i; val x = i + t / 2 + (width - 2 * i - t) * m.x; val s = 1 + min(.4f, abs(m.v) / 14f)
-            p.color = mistura(Tom.LINHA, Tom.DESTAQUE, m.x.coerceIn(0f, 1f)); k.drawRoundRect(0f, 0f, width.toFloat(), h, h / 2, h / 2, p)
-            p.color = mistura(Tom.APAGADO, Color.WHITE, m.x.coerceIn(0f, 1f)); val a = t / 2 * s; val b = t / 2 / s
-            k.drawRoundRect((x - a).coerceAtLeast(1f.dp), h / 2 - b, (x + a).coerceAtMost(width - 1f.dp), h / 2 + b, b, b, p)
+/** RubberSegment: a marca estica até o destino, solta a ponta de trás e assenta. Dá para arrastar. */
+@SuppressLint("ViewConstructor", "ClickableViewAccessibility")
+class Segmentos(c: Context, private val itens: List<String>, atual: Int, private val icones: List<Int> = emptyList(), private val muda: (Int) -> Unit) : LinearLayout(c) {
+    private var qual = atual; private val e = Mola(atual.toFloat(), 420f, 34f); private val d = Mola(atual + 1f, 420f, 34f)
+    private var pegou = false; private var arrasta = false; private var x0 = 0f; private var desvio = 0f; private var cor = Tom.DESTAQUE; private var corDe = cor; private var tc = 1f
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG); private val r = RectF(); private val corta = Path()
+    private val letra = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13.5f * c.resources.displayMetrics.scaledDensity; typeface = Typeface.create("sans-serif-medium", 0) }
+    private val figuras = icones.map { c.getDrawable(it)!!.mutate() }
+    private val relogio = Relogio(this) { dt -> val a = if (arrasta) false else e.anda(dt); val b = if (arrasta) false else d.anda(dt); if (tc < 1) tc = (tc + dt * 5).coerceAtMost(1f); a || b || tc < 1 }
+    init {
+        setWillNotDraw(false); minimumHeight = 44.dp
+        itens.forEachIndexed { i, s -> addView(View(c).apply { contentDescription = s; isClickable = true; isSelected = i == qual; setOnClickListener { vai(i) } }, LayoutParams(0, -1, 1f)) }
+    }
+    override fun onInterceptTouchEvent(ev: MotionEvent) = true
+    private val casa get() = (width - 8f.dp) / itens.size
+    private fun vai(i: Int, avisa: Boolean = true) {
+        val volta = i < qual; val outro = i != qual; qual = i; e.alvo = i.toFloat(); d.alvo = i + 1f
+        // A ponta da frente sai antes; a de trás vem puxada.
+        if (outro) { if (volta) e.v = -9f else d.v = 9f }
+        if (!animado()) { e.x = e.alvo; d.x = d.alvo }
+        for (k in 0 until childCount) getChildAt(k).isSelected = k == i
+        if (outro && avisa) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); muda(i) }
+        if (Tom.DESTAQUE != cor) { corDe = cor; cor = Tom.DESTAQUE; tc = 0f }; relogio.acorda()
+    }
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        val x = (ev.x - 4f.dp) / casa
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { x0 = x; pegou = x >= e.x && x <= d.x; desvio = x - e.x; arrasta = false }
+            MotionEvent.ACTION_MOVE -> if (pegou && (arrasta || abs(x - x0) * casa > 8f.dp)) {
+                if (!arrasta) { arrasta = true; parent.requestDisallowInterceptTouchEvent(true) }
+                val max = itens.size - 1f; val l = x - desvio; val fora = if (l < 0) l else if (l > max) l - max else 0f
+                val puxa = fora * .3f / (1 + abs(fora)); e.x = l.coerceIn(0f, max) + if (puxa > 0) puxa else puxa * .3f; d.x = l.coerceIn(0f, max) + 1 + if (puxa < 0) puxa else puxa * .3f
+                e.v = 0f; d.v = 0f; invalidate()
+            }
+            MotionEvent.ACTION_UP -> { val era = arrasta; arrasta = false; vai((if (era) ((e.x + d.x) / 2) else x).toInt().coerceIn(0, itens.size - 1)) }
+            MotionEvent.ACTION_CANCEL -> { arrasta = false; vai(qual) }
+        }
+        return true
+    }
+    private fun nomes(c: Canvas, tinta: Int) {
+        letra.color = tinta
+        for (i in itens.indices) {
+            val f = figuras.getOrNull(i); val lado = if (f != null) 17.dp else 0; val vao = if (f != null) 6f.dp else 0f; val cabe = casa - lado - vao - 10f.dp
+            var s = itens[i]; if (letra.measureText(s) > cabe) s = s.take(letra.breakText(s, true, cabe - letra.measureText("…"), null)) + "…"
+            val w = letra.measureText(s); var x = 4f.dp + casa * i + (casa - w - lado - vao) / 2; val y = height / 2f
+            f?.let { it.setTint(tinta); it.setBounds(x.toInt(), (y - lado / 2f).toInt(), x.toInt() + lado, (y + lado / 2f).toInt()); it.draw(c) }; x += lado + vao
+            c.drawText(s, x, y - (letra.ascent() + letra.descent()) / 2, letra)
         }
     }
-    private val relogio = Relogio(trilho) { m.anda(it) }
-    init {
-        gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true; contentDescription = rotulo; minimumHeight = 48.dp; estado()
-        if (icone != 0) addView(ImageView(c).apply { setImageResource(icone); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }, LayoutParams(20.dp, 20.dp).apply { marginEnd = 7.dp })
-        else addView(TextView(c).apply { text = rotulo; textSize = 14f; setTextColor(Tom.TINTA); setPadding(0, 0, 8.dp, 0); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }); addView(trilho, LayoutParams(44.dp, 24.dp))
-        setOnClickListener { por(!ligado); performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); muda(ligado) }
+    override fun onDraw(c: Canvas) {
+        val h = height.toFloat(); p.color = Tom.TRILHO; r.set(0f, 0f, width.toFloat(), h); c.drawRoundRect(r, h / 2, h / 2, p); nomes(c, Tom.APAGADO)
+        val esq = 4f.dp + casa * min(e.x, d.x); val dir = 4f.dp + casa * max(e.x, d.x); val murcha = ((dir - esq) / casa - 1).coerceIn(0f, .8f) * 4f.dp
+        r.set(max(esq, 1f.dp), 4f.dp + murcha, min(dir, width - 1f.dp), h - 4f.dp - murcha); p.color = mistura(corDe, cor, tc); c.drawRoundRect(r, h / 2, h / 2, p)
+        corta.rewind(); corta.addRoundRect(r, h / 2, h / 2, Path.Direction.CW); c.save(); c.clipPath(corta); nomes(c, Tom.ESCURO); c.restore()
     }
-    private fun estado() { stateDescription = if (ligado) "Ligado" else "Desligado" }
-    fun por(x: Boolean) { ligado = x; estado(); m.alvo = if (x) 1f else 0f; if (animado() && isShown) relogio.acorda() else { m.x = m.alvo; trilho.invalidate() } }
+}
+
+/** SquishSwitch: a bolinha estica na corrida e incha sob o dedo. */
+@SuppressLint("ViewConstructor", "AppCompatCustomView")
+class Chave(c: Context, rotulo: String, ligado: Boolean, icone: Int = 0, private val muda: (Boolean) -> Unit) : CompoundButton(c) {
+    private var calada = false; private val x = Mola(if (ligado) 1f else 0f, 330f, 27f); private val incha = Mola(1f, 520f, 30f)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG); private val r = RectF(); private val figura = if (icone != 0) c.getDrawable(icone)!!.mutate() else null
+    private val relogio = Relogio(this) { dt -> val a = x.anda(dt); val b = incha.anda(dt); a || b }
+    init {
+        isChecked = ligado; minHeight = 48.dp; minWidth = 60.dp; textSize = 15f; setTextColor(Tom.TINTA); isClickable = true; gravity = Gravity.CENTER_VERTICAL; contentDescription = rotulo
+        setPadding(4.dp, 0, 68.dp, 0); if (icone == 0) text = rotulo
+        setOnCheckedChangeListener { _, l -> x.alvo = if (l) 1f else 0f; if (animado()) relogio.acorda() else { x.x = x.alvo; invalidate() }; if (!calada) { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); muda(l) } }
+    }
+    fun por(l: Boolean) { calada = true; isChecked = l; calada = false }
+    override fun getAccessibilityClassName() = "android.widget.Switch"
+    override fun setPressed(l: Boolean) { super.setPressed(l); @Suppress("UNNECESSARY_SAFE_CALL") incha?.let { it.alvo = if (l) 1.12f else 1f; if (animado()) relogio.acorda() } }
+    override fun onDraw(c: Canvas) {
+        super.onDraw(c); val w = 56f.dp; val h = 30f.dp; val l = width - w - 4f.dp; val t = (height - h) / 2; val cheio = x.x.coerceIn(0f, 1f)
+        p.color = mistura(Tom.TRILHO, Tom.DESTAQUE, cheio); r.set(l, t, l + w, t + h); c.drawRoundRect(r, h / 2, h / 2, p)
+        val estica = 1 + min(.4f, abs(x.v) * .045f); val raio = 11f.dp * incha.x; val cx = l + h / 2 + (w - h) * x.x; val cy = t + h / 2
+        p.color = mistura(Tom.APAGADO, Tom.ESCURO, cheio); r.set(cx - raio * estica, cy - raio / estica, cx + raio * estica, cy + raio / estica); c.drawRoundRect(r, raio, raio, p)
+        figura?.let { it.setTint(mistura(Tom.TRILHO, Tom.DESTAQUE, cheio)); val k = 7.dp; it.setBounds(cx.toInt() - k, cy.toInt() - k, cx.toInt() + k, cy.toInt() + k); it.draw(c) }
+    }
 }
 
 /** Tecla física com BorderGlow: tem espessura, afunda ao apertar e o contorno acende em volta do dedo. */
@@ -248,14 +235,14 @@ open class Placa(c: Context, s: String, private val raio: Float = 12f.dp) : Text
     companion object { private val GLOW = RadialGradient(0f, 0f, 80f.dp, intArrayOf(Color.WHITE, 0xB3FFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(0f, .35f, 1f), Shader.TileMode.CLAMP) }
 }
 
-/** StarBorder: duas luzes percorrem o contorno do botão principal. */
+/** StarBorder: duas luzes percorrem o contorno do botão principal, dão duas voltas e descansam. */
 class StarBorder(c: Context, s: String) : Placa(c, s, 16f.dp) {
     private var t = 0f; private val m = Matrix(); private val luz = RadialGradient(0f, 0f, 70f.dp, Tom.TINTA, alfa(Tom.TINTA, 0f), Shader.TileMode.CLAMP)
-    private val anda = Relogio(this) { dt -> t = (t + dt / 3.2f) % 1f; true }
+    private val anda = Relogio(this) { dt -> t += dt / 1.8f; t < 2 }
     init { cor = Tom.AMARELO; minHeight = 52.dp; setPadding(26.dp, 0, 26.dp, 4.dp) }
-    override fun onVisibilityAggregated(v: Boolean) { super.onVisibilityAggregated(v); if (v && animado()) anda.acorda() }
+    override fun onVisibilityAggregated(v: Boolean) { super.onVisibilityAggregated(v); if (v && animado()) { t = 0f; anda.acorda() } }
     override fun onDraw(c: Canvas) {
-        super.onDraw(c); val b = 1.5f.dp; val w = width.toFloat(); val h = height.toFloat(); val x = w * (.5f - .5f * cos(t * 2 * PI.toFloat()))
+        super.onDraw(c); if (t <= 0 || t >= 2) return; val b = 1.5f.dp; val w = width.toFloat(); val h = height.toFloat(); val x = w * (.5f - .5f * cos(t * 2 * PI.toFloat()))
         c.save(); c.translate(scrollX.toFloat(), 0f)
         p.style = Paint.Style.STROKE; p.strokeWidth = b * 1.6f; p.color = Color.BLACK; p.shader = luz
         for ((px, py) in arrayOf(x to 0f, w - x to h)) { m.setTranslate(px, py); luz.setLocalMatrix(m); c.drawRoundRect(b, b, w - b, h - b, 16f.dp, 16f.dp, p) }
@@ -263,132 +250,109 @@ class StarBorder(c: Context, s: String) : Placa(c, s, 16f.dp) {
     }
 }
 
-/** Dock: os atalhos crescem perto do dedo. */
-class Dock(c: Context) : HorizontalScrollView(c) {
-    val fila = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
-    private var x = 0f; private var forca = 0f; private var dentro = false
-    private val relogio = Relogio(this) { dt ->
-        val k = 1 - exp(-dt / .06f); forca += ((if (dentro) 1f else 0f) - forca) * k; if (!dentro && forca < .01f) forca = 0f
-        var mexe = false
-        for (i in 0 until fila.childCount) { val f = fila.getChildAt(i); val d = abs(f.left + f.width / 2 - x - scrollX); val alvo = 1 + .13f * forca * suave(1 - d / 130f.dp); if (abs(alvo - f.scaleX) > .001f) mexe = true; f.scaleX = alvo; f.scaleY = alvo; f.translationY = -(alvo - 1) * 34f.dp }
-        mexe || (!dentro && forca > 0)
-    }
-    init { isHorizontalScrollBarEnabled = false; clipToPadding = false; clipChildren = false; setPadding(10.dp, 6.dp, 10.dp, 0); addView(fila) }
-    override fun dispatchTouchEvent(e: MotionEvent): Boolean { dentro = e.actionMasked != MotionEvent.ACTION_UP && e.actionMasked != MotionEvent.ACTION_CANCEL; x = e.x - paddingLeft; if (animado()) relogio.acorda(); return super.dispatchTouchEvent(e) }
-}
-
-/** ElasticSlider: passa do limite como elástico e volta. */
-class ElasticSlider(c: Context, private val min: Float, private val max: Float, valor: Float, private val muda: (Float) -> Unit) : View(c) {
-    private var v = (valor - min) / (max - min); private val sobra = Mola(0f, 380f, 18f); private val grosso = Mola(0f, 420f, 30f); private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val relogio = Relogio(this) { val a = sobra.anda(it); val b = grosso.anda(it); a || b }
-    init { minimumHeight = 56.dp; contentDescription = "Velocidade do cursor" }
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), 56.dp)
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        val m = 22f.dp; val u = (e.x - m) / (width - 2 * m)
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> { parent.requestDisallowInterceptTouchEvent(true); v = u.coerceIn(0f, 1f); val o = (u - v) * 2; sobra.x = o / (1 + abs(o)) * 16f.dp; sobra.alvo = sobra.x; sobra.v = 0f; grosso.alvo = 1f; muda(min + v * (max - min)) }
-            else -> { sobra.alvo = 0f; grosso.alvo = 0f }
-        }
-        relogio.acorda(); invalidate(); return true
-    }
+/** PixelTransition: a imagem antiga se desfaz em blocos, do centro para fora, e o vídeo já está tocando atrás. */
+class Previa(c: Context) : View(c) {
+    private val colunas = 12; private val linhas = 14; private var foto: Bitmap? = null; private var t = 0f; private var some = false
+    private val espera = FloatArray(colunas * linhas).also { a -> val s = java.util.Random(7); for (i in a.indices) { val x = (i % colunas + .5f) / colunas - .5f; val y = (i / colunas + .5f) / linhas - .5f; a[i] = (hypot(x, y) / .71f * .45f + s.nextFloat() * .25f) } }
+    private val p = Paint(Paint.FILTER_BITMAP_FLAG); private val de = Rect(); private val para = Rect()
+    private val relogio = Relogio(this) { dt -> if (some) { t += dt / .55f; if (t >= 1) fim() }; some }
+    val tem get() = foto != null
+    fun poe(b: Bitmap) { foto = b; invalidate() }
+    fun cobre() { some = false; t = 0f; visibility = VISIBLE; invalidate() }
+    fun revela() { if (visibility != VISIBLE || some) return; if (!animado() || !isShown) fim() else { some = true; t = 0f; relogio.acorda() } }
+    private fun fim() { some = false; t = 0f; visibility = INVISIBLE }
     override fun onDraw(c: Canvas) {
-        val m = 22f.dp; val y = height / 2f; val a = (3 + 3 * grosso.x).dp * (1 - abs(sobra.x) / 60f.dp); val e = m + min(0f, sobra.x); val d = width - m + max(0f, sobra.x)
-        p.color = Tom.LINHA; c.drawRoundRect(e, y - a, d, y + a, a, a, p); p.color = Tom.DESTAQUE; val x = e + (d - e) * v; c.drawRoundRect(e, y - a, max(x, e + 2 * a), y + a, a, a, p)
-        p.color = Color.WHITE; c.drawCircle(x, y, (9 + 2 * grosso.x).dp, p)
+        val b = foto; p.color = if (b == null) Tom.POCO else Color.BLACK
+        if (!some) { para.set(0, 0, width, height); if (b == null) c.drawRect(para, p) else c.drawBitmap(b, null, para, p); return }
+        for (i in espera.indices) {
+            val k = 1 - suave((t - espera[i]) / .3f); if (k <= 0) continue
+            val x = i % colunas; val y = i / colunas; val l = width * x / colunas; val a = width * (x + 1) / colunas; val s = height * y / linhas; val z = height * (y + 1) / linhas
+            val mx = ((a - l) * (1 - k) / 2).toInt(); val my = ((z - s) * (1 - k) / 2).toInt(); para.set(l + mx, s + my, a - mx, z - my)
+            if (b == null) c.drawRect(para, p) else { de.set(para.left * b.width / width, para.top * b.height / height, para.right * b.width / width, para.bottom * b.height / height); c.drawBitmap(b, de, para, p) }
+        }
     }
 }
 
-/** AnimatedList / AnimatedContent: entrada em cascata, uma vez só. */
-fun ViewGroup.entrar(passo: Long = 35) { if (!animado()) return; for (i in 0 until min(childCount, 10)) getChildAt(i).apply { alpha = 0f; translationY = 18f.dp; animate().alpha(1f).translationY(0f).setStartDelay(i * passo).setDuration(380).setInterpolator(SAIDA).start() } }
+/** Placa translúcida. BorderGlow: com [corre], uma luz dá a volta na borda enquanto o app trabalha. */
+class Vidro(c: Context) : LinearLayout(c) {
+    var corre = false; set(x) { field = x; if (x && animado()) relogio.acorda(); invalidate() }
+    private var t = 0f; private val m = Matrix(); private var luz: SweepGradient? = null
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f.dp }
+    private val relogio = Relogio(this) { t = (t + it / 2.2f) % 1f; corre }
+    init { gravity = Gravity.CENTER_VERTICAL; setWillNotDraw(false); background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 28f.dp; setColor(0xE6202B2F.toInt()); setStroke(1.dp, 0x33FFFFFF) } }
+    override fun onVisibilityAggregated(v: Boolean) { super.onVisibilityAggregated(v); if (v && corre && animado()) relogio.acorda() }
+    override fun onSizeChanged(w: Int, h: Int, a: Int, b: Int) { luz = SweepGradient(w / 2f, h / 2f, intArrayOf(0, 0, Tom.AMBAR, 0, 0), floatArrayOf(0f, .3f, .5f, .56f, 1f)) }
+    override fun onDraw(c: Canvas) {
+        if (!corre || !animado()) return
+        m.setRotate(t * 360, width / 2f, height / 2f); luz?.setLocalMatrix(m); p.shader = luz; val r = min(28f.dp, height / 2f)
+        c.drawRoundRect(1f.dp, 1f.dp, width - 1f.dp, height - 1f.dp, r, r, p)
+    }
+}
 
-/** Painel que sobe de baixo, no lugar das janelas do sistema. */
+/** Magnet: a bolinha do meio é puxada para a seta apertada e volta com mola. */
+class Manche(c: Context) : FrameLayout(c) {
+    private val x = Mola(0f, 420f, 22f); private val y = Mola(0f, 420f, 22f); private val aceso = Mola(0f, 300f, 34f); private var lado = 0f
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG); private val r = RectF()
+    private val relogio = Relogio(this) { dt -> val a = x.anda(dt); val b = y.anda(dt); val d = aceso.anda(dt); a || b || d }
+    init { setWillNotDraw(false) }
+    /** 0, 0 solta. y: 1 é para cima. */
+    fun puxa(dx: Int, dy: Int) {
+        x.alvo = dx.toFloat(); y.alvo = -dy.toFloat(); aceso.alvo = if (dx == 0 && dy == 0) 0f else 1f
+        if (dx != 0 || dy != 0) lado = Math.toDegrees(atan2(-dy.toDouble(), dx.toDouble())).toFloat()
+        if (animado()) relogio.acorda() else { x.x = x.alvo; y.x = y.alvo; aceso.x = aceso.alvo; invalidate() }
+    }
+    /** A câmera recusou: a bolinha treme. */
+    fun nega() { puxa(0, 0); if (animado()) { x.v = 26f; relogio.acorda() } }
+    override fun onDraw(c: Canvas) {
+        val m = width / 2f; val a = aceso.x.coerceIn(0f, 1f); p.style = Paint.Style.FILL; p.color = 0xB3202B2F.toInt(); c.drawCircle(m, m, m - 1f.dp, p)
+        r.set(2f.dp, 2f.dp, width - 2f.dp, height - 2f.dp); if (a > 0) { p.color = alfa(Tom.DESTAQUE, .30f * a); c.drawArc(r, lado - 45, 90f, true, p) }
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1f.dp; p.color = 0x33FFFFFF; c.drawCircle(m, m, m - 1f.dp, p); p.style = Paint.Style.FILL
+        p.color = mistura(Tom.PLACA, Tom.DESTAQUE, a); c.drawCircle(m + x.x * 11f.dp, m + y.x * 11f.dp, 13f.dp, p)
+    }
+}
+
+/** Camada só das faíscas do toque (ClickSpark). */
+class Faiscas(c: Context) : View(c) { private val f = ClickSpark(this); fun solta(x: Float, y: Float) = f.solta(x, y); override fun onDraw(c: Canvas) = f.desenha(c) }
+
+/** AnimatedContent: entra e sai deslizando. O estado final vale mesmo se outra chamada interromper. */
+fun aparece(v: View, sim: Boolean, dy: Float) {
+    if (sim == (v.tag == true) && v.visibility == (if (sim) View.VISIBLE else View.GONE)) return
+    v.tag = sim; v.animate().cancel()
+    if (!animado()) { v.alpha = 1f; v.translationY = 0f; v.scaleX = 1f; v.scaleY = 1f; v.visibility = if (sim) View.VISIBLE else View.GONE; return }
+    if (sim && v.visibility != View.VISIBLE) { v.alpha = 0f; v.translationY = dy; v.scaleX = .9f; v.scaleY = .9f; v.visibility = View.VISIBLE }
+    val k = if (sim) 1f else .9f
+    v.animate().alpha(if (sim) 1f else 0f).translationY(if (sim) 0f else dy).scaleX(k).scaleY(k).setDuration(if (sim) 340 else 200).setInterpolator(SAIDA).withLayer().withEndAction { if (v.tag == false) v.visibility = View.GONE }.start()
+}
+
+/** AnimatedList: os itens da folha entram em sequência. */
+fun entra(g: ViewGroup) {
+    if (!animado()) return
+    for (i in 0 until g.childCount) { val v = g.getChildAt(i); v.alpha = 0f; v.translationY = 22f.dp; v.animate().alpha(1f).translationY(0f).setStartDelay(60 + i * 32L).setDuration(300).setInterpolator(SAIDA).start() }
+}
+
+/** Folha que sobe de baixo. Tocar fora ou voltar fecha. */
 @SuppressLint("ViewConstructor")
-class Painel(private val raiz: FrameLayout, titulo: String, vararg itens: View) : FrameLayout(raiz.context) {
-    private val coluna = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(18.dp, 18.dp, 18.dp, 18.dp) }
-    private val folha = ScrollView(context).apply { background = android.graphics.drawable.GradientDrawable().apply { setColor(Tom.FUNDO); cornerRadii = FloatArray(8) { if (it < 4) 24f.dp else 0f }; setStroke(1.dp, Tom.LINHA) }; isClickable = true; addView(coluna) }
+class Folha(private val raiz: FrameLayout, titulo: String, itens: List<View>, private val fechou: () -> Unit) : FrameLayout(raiz.context) {
+    private val coluna = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(20.dp, 12.dp, 20.dp, 20.dp) }
+    private val rola = ScrollView(context).apply {
+        isClickable = true; isVerticalScrollBarEnabled = false; addView(coluna)
+        background = android.graphics.drawable.GradientDrawable().apply { val r = 28f.dp; cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f); setColor(Tom.FUNDO) }
+    }
+    private var saindo = false
     init {
-        setBackgroundColor(0x99000000.toInt()); setOnClickListener { fechar() }
-        coluna.addView(TextView(context).apply { text = titulo; textSize = 19f; setTextColor(Tom.TINTA); typeface = Typeface.create("sans-serif-medium", 0); setPadding(2.dp, 0, 0, 10.dp) })
-        itens.forEach { coluna.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8.dp }) }
-        addView(folha, LayoutParams(min(if (raiz.width > 0) raiz.width else -1, 560.dp), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)); raiz.addView(this, LayoutParams(-1, -1))
-        if (animado()) { alpha = 0f; folha.translationY = 260f.dp; animate().alpha(1f).setDuration(160).start(); folha.animate().translationY(0f).setDuration(360).setInterpolator(SAIDA).start(); coluna.entrar() }
+        setBackgroundColor(0x99000000.toInt()); setOnClickListener { fecha() }
+        coluna.addView(View(context).apply { background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 2f.dp; setColor(Tom.LINHA) } }, LinearLayout.LayoutParams(36.dp, 4.dp).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = 16.dp })
+        coluna.addView(TextView(context).apply { text = titulo; textSize = 21f; setTextColor(Tom.TINTA); typeface = Typeface.create("sans-serif-medium", 0) })
+        itens.forEach { coluna.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12.dp }) }
+        setOnApplyWindowInsetsListener { _, i -> val b = i.getInsets(WindowInsets.Type.ime() or WindowInsets.Type.systemBars()); setPadding(0, b.top, 0, 0); coluna.setPadding(20.dp, 12.dp, 20.dp, 20.dp + b.bottom); i }
+        val w = min(raiz.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels, 460.dp)
+        addView(rola, LayoutParams(w, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)); raiz.addView(this, LayoutParams(-1, -1)); requestApplyInsets()
+        if (animado()) { alpha = 0f; animate().alpha(1f).setDuration(180).start(); rola.translationY = 260f.dp; rola.animate().translationY(0f).setDuration(380).setInterpolator(SAIDA).start(); entra(coluna) }
     }
-    fun fechar() { context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0); isClickable = false; animate().alpha(0f).setDuration(140).withEndAction { raiz.removeView(this) }.start() }
-}
-
-/** Rodinha do mouse: cilindro com ranhuras, um estalo por passo e embalo ao soltar. Toque = botão do meio. */
-@SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-class Roda(c: Context, private val gira: (Int) -> Unit, private val meio: () -> Unit) : View(c) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG); private var pos = 0f; private var resto = 0f; private var vel = 0f; private var y0 = 0f; private var andou = 0f; private var t0 = 0L; private var preso = false
-    private val relogio = Relogio(this) { dt -> if (preso) false else { rola(vel * dt); vel *= exp(-dt * 3.2f); abs(vel) > 60f.dp } }
-    init { contentDescription = "Rodinha do mouse"; isClickable = true }
-    private fun rola(d: Float) { pos += d; resto += d; val passo = 17f.dp; while (abs(resto) >= passo) { val s = if (resto > 0) 1 else -1; gira(s); resto -= s * passo; if (preso || abs(vel) < 900f.dp) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }; invalidate() }
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { preso = true; y0 = e.y; andou = 0f; vel = 0f; t0 = e.eventTime; invalidate() }
-            MotionEvent.ACTION_MOVE -> { val d = e.y - y0; val dt = (e.eventTime - t0).coerceAtLeast(1) / 1000f; y0 = e.y; t0 = e.eventTime; andou += abs(d); vel = vel * .6f + d / dt * .4f; if (andou > 5f.dp) rola(d) }
-            MotionEvent.ACTION_UP -> { preso = false; if (andou < 5f.dp) { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); meio() } else if (e.eventTime - t0 < 60 && abs(vel) > 250f.dp && animado()) relogio.acorda(); invalidate() }
-            MotionEvent.ACTION_CANCEL -> { preso = false; invalidate() }
-        }
-        return true
-    }
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat(); val x = 5f.dp; val r = 13f.dp; val R = h / 2 - 8f.dp
-        p.color = Tom.SOMBRA; c.drawRoundRect(x - 3f.dp, 2f.dp, w - x + 3f.dp, h - 2f.dp, r + 3f.dp, r + 3f.dp, p)
-        p.color = if (preso) mistura(Tom.PLACA, Tom.TINTA, .12f) else Tom.PLACA; c.drawRoundRect(x, 5f.dp, w - x, h - 5f.dp, r, r, p)
-        // Ranhuras de um cilindro: apertadas nas pontas, largas no meio.
-        val passo = 17f.dp / R; var a = -1.45f + ((pos / R) % passo + passo) % passo
-        p.strokeCap = Paint.Cap.ROUND
-        while (a < 1.45f) { val f = cos(a); p.strokeWidth = (1 + 2.4f * f).dp; p.color = mistura(Tom.PLACA, Tom.SOMBRA, f); val y = h / 2 + R * sin(a); c.drawLine(x + 8f.dp, y, w - x - 8f.dp, y, p); a += passo }
-    }
-}
-
-/** Direcional: a posição do dedo escolhe a seta, deslizar troca e segurar repete. */
-@SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-class Setas(c: Context, private val vai: (Int) -> Unit) : View(c) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG); private val traco = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f.dp; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val ponta = Path().apply { moveTo(-5f.dp, 3f.dp); lineTo(0f, -2.5f.dp); lineTo(5f.dp, 3f.dp) }
-    private var dir = -1
-    private val denovo = object : Runnable { override fun run() { if (dir >= 0) { vai(dir); postDelayed(this, 70) } } }
-    init { contentDescription = "Setas"; isClickable = true }
-    /** 0 esquerda, 1 cima, 2 direita, 3 baixo: a ordem das teclas do teclado. */
-    private fun qual(x: Float, y: Float): Int { val a = (x - width / 2f) / width; val b = (y - height / 2f) / height * .8f; return if (abs(a) > abs(b)) (if (a < 0) 0 else 2) else if (b < 0) 1 else 3 }
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> { val q = qual(e.x, e.y); if (q != dir) { dir = q; removeCallbacks(denovo); vai(q); performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); postDelayed(denovo, 380); invalidate() } }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dir = -1; removeCallbacks(denovo); invalidate() }
-        }
-        return true
-    }
-    override fun onDetachedFromWindow() { dir = -1; removeCallbacks(denovo); super.onDetachedFromWindow() }
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat(); val r = 12f.dp; val d = if (dir >= 0) 2f.dp else 0f
-        p.color = mistura(Tom.PLACA, Tom.SOMBRA, .62f); c.drawRoundRect(0f, d, w, h, r, r, p); p.color = Tom.PLACA; c.drawRoundRect(0f, d, w, h - 3f.dp + d, r, r, p)
-        val y = (h - 3f.dp) / 2 + d
-        for (k in 0..3) {
-            c.save(); when (k) { 0 -> { c.translate(17f.dp, y); c.rotate(-90f) } 1 -> c.translate(w / 2, y - 12f.dp); 2 -> { c.translate(w - 17f.dp, y); c.rotate(90f) } else -> { c.translate(w / 2, y + 12f.dp); c.rotate(180f) } }
-            traco.color = if (k == dir) Tom.AMARELO else Tom.TINTA; c.drawPath(ponta, traco); c.restore()
-        }
-    }
-}
-/** Grade de ícones em quatro colunas. */
-fun grade(c: Context, itens: List<View>) = LinearLayout(c).apply {
-    orientation = LinearLayout.VERTICAL
-    itens.chunked(4).forEach { l -> addView(LinearLayout(c).apply { isBaselineAligned = false; l.forEach { addView(it, LinearLayout.LayoutParams(0, 70.dp, 1f).apply { marginEnd = 6.dp }) }; repeat(4 - l.size) { addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { marginEnd = 6.dp }) } }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 6.dp }) }
-}
-
-/** Radar: anéis e varredura enquanto procura. Só gira visível. */
-class Radar(c: Context) : View(c) {
-    private val linha = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f.dp; color = alfa(Tom.DESTAQUE, .28f) }
-    private val feixe = Paint(Paint.ANTI_ALIAS_FLAG); private var giro = 0f
-    private val relogio = Relogio(this) { dt -> giro = (giro + dt * 200) % 360; true }
-    override fun onVisibilityAggregated(v: Boolean) { super.onVisibilityAggregated(v); if (v && animado()) relogio.acorda() }
-    override fun onSizeChanged(w: Int, h: Int, a: Int, b: Int) { feixe.shader = SweepGradient(w / 2f, h / 2f, intArrayOf(alfa(Tom.DESTAQUE, 0f), alfa(Tom.DESTAQUE, 0f), alfa(Tom.DESTAQUE, .55f)), floatArrayOf(0f, .7f, 1f)) }
-    override fun onDraw(c: Canvas) {
-        val x = width / 2f; val y = height / 2f; val r = min(x, y) - 1f.dp
-        for (k in 1..3) c.drawCircle(x, y, r * k / 3, linha)
-        c.drawLine(x - r, y, x + r, y, linha); c.drawLine(x, y - r, x, y + r, linha)
-        c.save(); c.rotate(giro, x, y); c.drawCircle(x, y, r, feixe); c.restore()
+    fun fecha() {
+        if (saindo) return; saindo = true; fechou()
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
+        if (!animado()) { raiz.removeView(this); return }
+        rola.animate().translationY(rola.height.toFloat()).setDuration(220).setInterpolator(SAIDA).start(); animate().alpha(0f).setDuration(220).withEndAction { raiz.removeView(this) }.start()
     }
 }
