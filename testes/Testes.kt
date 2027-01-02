@@ -66,8 +66,9 @@ fun testes() {
     check(quadros.last().dados.contentEquals(byteArrayOf(0,0,0,1,4,1,8,9,10)))
     h.receber(Pacote(5,261,true,byteArrayOf(98,1,66,10)),true)
     h.receber(Pacote(6,262,true,byteArrayOf(2,1,7)),false)
-    check(quadros.size==3)
-    h.receber(p,false)
+    // Perdeu um: só ele some, o seguinte já aparece.
     check(quadros.size==4)
+    h.receber(p,false)
+    check(quadros.size==5)
     println("Passaram RTSP, SDP, Digest, Basic, RTP, reordenação, perda e HEVC single/AP/FU")
 }

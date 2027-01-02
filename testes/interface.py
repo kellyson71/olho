@@ -1,4 +1,4 @@
-"""Roteiro da interface no emulador-5554 com testes/camera_falsa.py ligada. Uso: interface.py <apk> 1|2. Não usa a câmera real."""
+"""Roteiro da interface no emulador-5554 com testes/camera_falsa.py ligada. Uso: interface.py <apk> 1|2|3 (3: derruba a câmera falsa, unidade ct-camera, e espera voltar). Não usa a câmera real."""
 import os, re, subprocess, sys, time
 A = [os.path.expanduser("~/Android/Sdk/platform-tools/adb"), "-s", "emulator-5554"]; P = "br.kr.olho"
 def adb(*a): return subprocess.run(A + list(a), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=40).stdout
@@ -35,6 +35,14 @@ if sys.argv[2] == "1":
         x = [i for i in itens() if i[1] == n and i[2].endswith("EditText")][0][3]; tap(*x); time.sleep(.6); sh("input", "text", v)
     foto("2-teclado"); toca("Conectar"); time.sleep(.5); foto("3-conecta"); print("ao vivo em", espera("Ao vivo"), "s"); time.sleep(1); foto("4-vivo")
     print("quadros da interface em 4 s com o vídeo no ar:", quadros())
+elif sys.argv[2] == "3":
+    cam = lambda o: subprocess.run(["systemctl", "--user", "kill", "-s", o, "ct-camera"])
+    def some(t, s=12):
+        a = time.time()
+        while time.time() - a < s:
+            if t not in nomes(): return round(time.time() - a, 1)
+    print("antes:", nomes()[:3]); cam("STOP"); print("percebeu em", some("Ao vivo"), "s"); foto("9-queda"); print("na queda:", nomes()); time.sleep(4); foto("9b-queda"); print("depois:", nomes())
+    cam("CONT"); print("voltou em", espera("Ao vivo", 15), "s"); time.sleep(1); foto("9c-volta"); print("na volta:", nomes()[:3])
 else:
     adb("shell", "am", "force-stop", P); subprocess.Popen(A + ["shell", "screenrecord", "--time-limit", "9", "--bit-rate", "8000000", "/sdcard/abre.mp4"], stdin=subprocess.DEVNULL); time.sleep(1); print(re.findall(r"TotalTime: \d+", sh("am", "start", "-W", "-n", P + "/.Tela"))); time.sleep(9); adb("pull", "/sdcard/abre.mp4", "/tmp/olho-abre.mp4")
     x, y = acha("Mover para a direita"); subprocess.Popen(A + ["shell", "input", "swipe", *map(str, (x, y, x, y, 1500))], stdin=subprocess.DEVNULL); time.sleep(.5); foto("5-seta"); time.sleep(2.5); print("movimentos recebidos:", subprocess.run("journalctl --user -u ct-camera -o cat --no-pager | grep -c moveu", shell=True, capture_output=True, text=True).stdout.strip())

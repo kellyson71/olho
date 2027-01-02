@@ -42,6 +42,14 @@ class Tela : Activity(), SurfaceHolder.Callback {
     private val trava=Any()
     private var aberta=false
     private var aoVivo=false
+    /** Há um quadro de vídeo na tela: numa queda ele fica ali, parado e avisado, até o vídeo voltar. */
+    private var naTela=false
+    private val acordar=java.util.concurrent.Semaphore(0)
+    private val antena by lazy { getSystemService(android.net.wifi.WifiManager::class.java)!!.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY,"olho").apply { setReferenceCounted(false) } }
+    private val redes=object : ConnectivityManager.NetworkCallback() {
+        // O Wi-Fi voltou: não espera a próxima tentativa.
+        override fun onAvailable(n: Network) { acordar.release() }
+    }
     private var zoom=1f
     private val conta by lazy { Conta(this) }
     private val atualiza by lazy { Atualiza(this,BuildConfig.REPO,"Olho.apk") }
@@ -53,6 +61,7 @@ class Tela : Activity(), SurfaceHolder.Callback {
     override fun onCreate(dados: Bundle?) {
         super.onCreate(dados)
         aberta=true
+        escutaRede(true)
         if (conta.pronta) iniciar()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         @Suppress("DEPRECATION")
@@ -236,7 +245,7 @@ class Tela : Activity(), SurfaceHolder.Callback {
     private fun arrumar() {
         aparece(controles,visiveis,46f.dp)
         aparece(selo,visiveis || !aoVivo,-30f.dp)
-        aparece(setas,visiveis && aoVivo,24f.dp)
+        aparece(setas,visiveis && (aoVivo || naTela),24f.dp)
     }
     override fun onTouchEvent(e: MotionEvent): Boolean {
         // Antes do detector: ele chama onDown depois de onDoubleTap e cancelaria a própria aproximação.
@@ -282,27 +291,30 @@ class Tela : Activity(), SurfaceHolder.Callback {
     private fun aviso(texto: String) {
         principal.removeCallbacks(copiar)
         aoVivo=false
-        val tentando=texto=="Conectando…"
+        val tentando=texto.endsWith("…")
         selo.corre=tentando
         arrumar()
         estado.mostra(texto)
         estado.brilha=tentando
         orbe.estado(if (tentando) Tom.AMBAR else Tom.VERMELHO,tentando)
-        aparece(radar,!imagem.tem,0f)
-        imagem.cobre()
-        antiga.visibility=if (imagem.tem) View.VISIBLE else View.GONE
+        aparece(radar,!naTela && !imagem.tem,0f)
+        if (!naTela) imagem.cobre()
+        antiga.text=if (naTela) "Imagem parada" else "Imagem antiga"
+        antiga.visibility=if (naTela || imagem.tem) View.VISIBLE else View.GONE
     }
 
     private fun iniciar() {
         val id=++geracao
         val alta=hd
         fun ativo()=id==geracao
-        fun informar(texto: String)=runOnUiThread { if (ativo()) aviso(texto) }
         val descoberta=Busca(conta,::ativo)
         busca=descoberta
         thread(name="Câmera") {
             val rede=getSystemService(ConnectivityManager::class.java)!!
             val prefs=getSharedPreferences("rede",MODE_PRIVATE)
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
+            var falhas=0
+            var viu=false
             while (ativo()) {
                 var erro="Conexão interrompida"
                 try {
@@ -319,7 +331,8 @@ class Tela : Activity(), SurfaceHolder.Callback {
                     val ultimo=prefs.getString("ip",conta.ip)!!
                     val emCasa=local?.hostAddress?.substringBeforeLast('.')==ultimo.substringBeforeLast('.')
                     if (!wifi && !vpn) erro="Sem Wi-Fi ou rota"
-                    descoberta.localizar(ultimo,alta,local) {
+                    // Varrer a rede leva segundos. Se a câmera estava aqui agora há pouco, insiste nela e só varre de vez em quando.
+                    descoberta.localizar(ultimo,alta,local,if (viu) falhas%6==5 else falhas%2==0) {
                         if (ativo()) prefs.edit().putString("ip",it).apply()
                     }.use { f ->
                         ipAtual=prefs.getString("ip",conta.ip)!!
@@ -329,13 +342,16 @@ class Tela : Activity(), SurfaceHolder.Callback {
                         }
                         var primeiro=true
                         val ultimoQuadro=java.util.concurrent.atomic.AtomicLong(agora())
-                        Reprodutor(alta,{ superficie }) {
+                        fun novo()=Reprodutor(alta,{ superficie }) {
                             ultimoQuadro.set(agora())
+                            falhas=0
+                            viu=true
                             if (primeiro) {
                                 primeiro=false
                                 runOnUiThread {
                                     if (ativo() && fluxo===f) {
                                         aoVivo=true
+                                        naTela=true
                                         imagem.revela()
                                         antiga.visibility=View.GONE
                                         // Meio segundo para revelar o vídeo; depois nada anima sozinho e o processador fica para ele.
@@ -350,24 +366,43 @@ class Tela : Activity(), SurfaceHolder.Callback {
                                     }
                                 }
                             }
-                        }.use { player ->
-                            Som().use { som ->
-                                f.tocar(!emCasa,{ ativo() && !player.falhou && agora()-ultimoQuadro.get()<4000 },
-                                    { som.receber(it,audivel) },player::receber)
-                            }
-                            erro=if (player.falhou) "Erro de vídeo" else "Sem vídeo • Reconectando…"
                         }
+                        var player=novo()
+                        var trocas=0
+                        try {
+                            Som().use { som ->
+                                f.tocar(!emCasa,{ ativo() && trocas<4 && agora()-ultimoQuadro.get()<6000 },
+                                    { som.receber(it,audivel) }) { q ->
+                                    // Erro no decodificador não é queda: troca só ele, na próxima imagem completa.
+                                    if (player.falhou && q.chave && ativo()) { player.encerrar(); trocas++; player=novo() }
+                                    player.receber(q)
+                                }
+                            }
+                            erro=if (player.falhou) "Erro de vídeo" else "Sem vídeo"
+                        } finally { player.encerrar() }
                     }
                 } catch (_: Recusada) { erro="Senha recusada" }
                 catch (_: Ausente) { if (erro!="Sem Wi-Fi ou rota") erro="Câmera não encontrada" }
                 catch (_: Exception) {}
                 if (ativo()) {
                     synchronized(trava) { if (ativo()) fluxo=null }
-                    informar(erro)
-                    Thread.sleep(if (erro=="Senha recusada") 15000 else 1000)
-                    informar("Conectando…")
+                    val recusada=erro=="Senha recusada"
+                    // As primeiras tentativas são imediatas e discretas; o motivo só aparece se não voltar logo.
+                    runOnUiThread { if (ativo()) aviso(if (recusada || falhas>=3) erro else if (naTela) "Reconectando…" else "Conectando…") }
+                    val pausa=if (recusada) 15000L else longArrayOf(0,300,800,1500)[min(falhas,3)]
+                    falhas++
+                    acordar.drainPermits()
+                    if (acordar.tryAcquire(pausa,java.util.concurrent.TimeUnit.MILLISECONDS)) Thread.sleep(200)
                 }
             }
+        }
+    }
+
+    private fun escutaRede(sim: Boolean) {
+        val r=getSystemService(ConnectivityManager::class.java)!!
+        runCatching {
+            if (sim) { antena.acquire(); r.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(),redes) }
+            else { antena.release(); r.unregisterNetworkCallback(redes) }
         }
     }
 
@@ -377,16 +412,17 @@ class Tela : Activity(), SurfaceHolder.Callback {
         val procurando=busca
         busca=null
         thread { procurando?.cancelar(); anterior?.close() }
-        aviso("Conectando…")
+        aviso(if (naTela) "Reconectando…" else "Conectando…")
     }
     private fun reiniciar() { parar(); if (aberta && conta.pronta) iniciar() }
-    override fun onStart() { super.onStart(); if (!aberta) { aberta=true; if (conta.pronta) iniciar() } }
-    override fun onStop() { aberta=false; parar(); super.onStop() }
+    override fun onStart() { super.onStart(); if (!aberta) { aberta=true; escutaRede(true); if (conta.pronta) iniciar() } }
+    override fun onStop() { aberta=false; naTela=false; escutaRede(false); parar(); super.onStop() }
     override fun onDestroy() { salto?.cancel(); motor.shutdownNow(); disco.shutdown(); super.onDestroy() }
     override fun surfaceCreated(h: SurfaceHolder) { superficie=h.surface }
     override fun surfaceChanged(h: SurfaceHolder,f: Int,w: Int,a: Int) { superficie=h.surface }
     override fun surfaceDestroyed(h: SurfaceHolder) {
         superficie=null
+        naTela=false
         if (aberta) reiniciar()
     }
 }

@@ -17,6 +17,8 @@ class Reprodutor(private val hd: Boolean, private val superficie: ()->Surface?,
     private var saida: Int?=null
     private var referencia: Int?=null
     private val agendado=AtomicBoolean()
+    /** Fila cheia ou perdida: espera a próxima imagem completa. */
+    private var aguarda=false
     @Volatile var falhou=false
         private set
 
@@ -81,8 +83,10 @@ class Reprodutor(private val hd: Boolean, private val superficie: ()->Surface?,
         }
     }
     fun receber(q: Quadro) {
-        if (q.chave) quadros.clear()
-        if (!quadros.offer(q)) { falhou=true; return }
+        if (q.chave) { quadros.clear(); aguarda=false }
+        if (aguarda) return
+        // Celular atrasado: pula até a próxima imagem completa, em vez de derrubar a conexão.
+        if (!quadros.offer(q)) { quadros.clear(); aguarda=true; return }
         if (agendado.compareAndSet(false,true)) fila.post {
             agendado.set(false)
             proteger { alimentar() }
@@ -95,6 +99,8 @@ class Reprodutor(private val hd: Boolean, private val superficie: ()->Surface?,
             tarefa.quit()
         }
     }
+    /** Para trocar só o decodificador: a tela precisa estar livre antes de o próximo começar. */
+    fun encerrar() { close(); runCatching { tarefa.join(800) } }
 }
 
 class Som : AutoCloseable {

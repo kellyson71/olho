@@ -38,17 +38,43 @@ private class Par : Closeable {
     fun abrirNat() {
         for (s in listOf(dados,controle)) runCatching { s.send(DatagramPacket(byteArrayOf(0),1)) }
     }
+    @Volatile var ultimo=agora()
+        private set
+    @Volatile private var fonte=0
+    @Volatile private var maior=-1
+    private var voltas=0
+    private val meu=java.util.Random().nextInt()
+
+    /** Relatório de recepção (RTCP): é como um cliente comum diz à câmera que continua assistindo. */
+    fun relatar() {
+        if (maior<0) return
+        val nome="olho".toByteArray()
+        val b=java.nio.ByteBuffer.allocate(48)
+        b.putInt(0x81C90007.toInt()).putInt(meu).putInt(fonte).putInt(0).putInt((voltas shl 16) or maior).putInt(0).putInt(0).putInt(0)
+        b.putInt(0x81CA0003.toInt()).putInt(meu).put(1).put(nome.size.toByte()).put(nome).putShort(0)
+        runCatching { controle.send(DatagramPacket(b.array(),b.position())) }
+    }
+    private fun anotar(b: ByteArray) {
+        ultimo=agora()
+        fonte=java.nio.ByteBuffer.wrap(b).getInt(8)
+        val n=b[2].u()*256+b[3].u()
+        if (maior<0 || ((n-maior) and 65535)<32768) { if (n<maior) voltas++; maior=n }
+    }
     fun ler(tipo: Int, ordem: Ordem) {
         val pacote=DatagramPacket(ByteArray(65535),65535)
         while (!dados.isClosed) {
             pacote.length=pacote.data.size
             try { dados.receive(pacote) }
             catch (_: SocketTimeoutException) { ordem.liberar(agora()); continue }
-            rtp(pacote.data,pacote.length,tipo)?.let { ordem.receber(it,agora()) }
+            // Porta do outro lado recusou por um instante: o próximo pacote diz se acabou mesmo.
+            catch (_: PortUnreachableException) { continue }
+            rtp(pacote.data,pacote.length,tipo)?.let { anotar(pacote.data); ordem.receber(it,agora()) }
         }
     }
     override fun close() { dados.close(); controle.close() }
 }
+
+const val CALADA=2500L
 
 class Fluxo(private val c: Controle, private val programa: Programa) : Closeable {
     private val pares=CopyOnWriteArrayList<Par>()
@@ -60,6 +86,7 @@ class Fluxo(private val c: Controle, private val programa: Programa) : Closeable
         par.preparar(c,f)
         return par
     }
+    /** Termina quando [vivo] diz não ou quando a câmera fica [CALADA] ms sem mandar nada. */
     fun tocar(remoto: Boolean, vivo: ()->Boolean, som: (ByteArray)->Unit, video: (Quadro)->Unit) {
         val v=abrir(programa.video)
         val a=programa.audio?.let { abrir(it) }
@@ -76,10 +103,12 @@ class Fluxo(private val c: Controle, private val programa: Programa) : Closeable
             try {
                 var nat=inicio
                 var manter=inicio
-                while (!fechado && vivo()) {
+                var relato=inicio
+                while (!fechado && vivo() && agora()-v.ultimo<CALADA) {
                     Thread.sleep(100)
                     if (agora()-nat>=5000) { pares.forEach { it.abrirNat() }; nat=agora() }
-                    if (agora()-manter>=20000) { c.pedir("OPTIONS"); manter=agora() }
+                    if (agora()-relato>=2000) { pares.forEach { it.relatar() }; relato=agora() }
+                    if (agora()-manter>=15000) { runCatching { c.manter() }; manter=agora() }
                 }
             } catch (_: Exception) {
             } finally { v.close() }

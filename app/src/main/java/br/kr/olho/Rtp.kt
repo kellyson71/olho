@@ -57,6 +57,7 @@ class Hevc(config: List<ByteArray>, private val entregar: (Quadro)->Unit) {
     private var chave = false
     private var imagem = false
     private var perdido = false
+    /** Só no começo: sem a primeira imagem completa não há o que mostrar. */
     private var aguarda = true
     private fun tipo(b: Byte) = (b.u() shr 1) and 63
     init { config.forEach { nal(it) } }
@@ -75,8 +76,9 @@ class Hevc(config: List<ByteArray>, private val entregar: (Quadro)->Unit) {
     }
 
     private fun fechar() {
-        if (perdido || fragmento.size()>0) aguarda=true
-        else if (imagem) {
+        // Perda custa só o quadro estragado. Esperar a próxima imagem completa parava o vídeo por segundos;
+        // assim ele segue, com algum borrão, até ela chegar.
+        if (!perdido && fragmento.size()==0 && imagem) {
             if (chave && parametros.size==3) aguarda=false
             if (!aguarda) {
                 val dados = if (!chave) quadro.toByteArray() else ByteArrayOutputStream().apply {

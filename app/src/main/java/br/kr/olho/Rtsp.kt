@@ -99,9 +99,10 @@ fun analisarSdp(sdp: String): Programa {
     return Programa(requireNotNull(video),audio)
 }
 
-class Controle(val ip: String, hd: Boolean, private val acesso: Acesso, private val novo: Boolean, private val espera: Int = 700) : Closeable {
+class Controle(val ip: String, hd: Boolean, private val acesso: Acesso, private val novo: Boolean, private val espera: Int = 700, private val porta: Int = 554,
+               private val leitura: Int = espera) : Closeable {
     val socket = Socket()
-    private val raiz = "rtsp://$ip:554/" + if (hd) "onvif1" else "onvif2"
+    private val raiz = "rtsp://$ip:$porta/" + if (hd) "onvif1" else "onvif2"
     private var base = raiz
     private val entrada by lazy { socket.getInputStream().buffered() }
     private var sequencia = 0
@@ -140,8 +141,8 @@ class Controle(val ip: String, hd: Boolean, private val acesso: Acesso, private 
 
     fun abrir(): Programa {
         socket.tcpNoDelay = true
-        socket.soTimeout = espera
-        socket.connect(InetSocketAddress(ip,554),espera)
+        socket.soTimeout = leitura
+        socket.connect(InetSocketAddress(ip,porta),espera)
         if (novo) require("USER_CMD_SET" in pedir("OPTIONS")["public"].split(',').map { it.trim() })
         val r = pedir("DESCRIBE",extra="Accept: application/sdp\r\n")
         require(!novo || desafio.isNotEmpty())
@@ -152,7 +153,7 @@ class Controle(val ip: String, hd: Boolean, private val acesso: Acesso, private 
     fun preparar(f: Faixa, porta: Int): IntRange {
         val destino = when {
             f.controle.startsWith("rtsp://") -> f.controle
-            f.controle.startsWith("/") -> "rtsp://$ip:554"+f.controle
+            f.controle.startsWith("/") -> "rtsp://$ip:${this.porta}"+f.controle
             else -> base.trimEnd('/')+"/"+f.controle
         }
         val r = pedir("SETUP",destino,"Transport: RTP/AVP;unicast;client_port=$porta-${porta+1}\r\n")
@@ -160,6 +161,12 @@ class Controle(val ip: String, hd: Boolean, private val acesso: Acesso, private 
         require(sessao.isNotEmpty())
         val portas = parametros(r["transport"]).getValue("server_port").split('-').map { it.toInt() }
         return portas.first()..(portas.getOrNull(1) ?: portas.first()+1)
+    }
+
+    /** Mantém a sessão sem esperar resposta: um atraso aqui não pode derrubar um vídeo que está chegando. */
+    fun manter() {
+        while (entrada.available()>0) entrada.skip(entrada.available().toLong())
+        enviar("OPTIONS",raiz,"")
     }
 
     override fun close() {

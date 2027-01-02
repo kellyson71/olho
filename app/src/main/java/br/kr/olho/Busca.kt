@@ -16,8 +16,8 @@ class Busca(private val conta: Conta,private val ativa: ()->Boolean) {
         pendentes.forEach { runCatching { it.socket.close() } }
     }
 
-    private fun tentar(ip: String, hd: Boolean, novo: Boolean, espera: Int = 700): Fluxo {
-        val c=Controle(ip,hd,acesso,novo,espera)
+    private fun tentar(ip: String, hd: Boolean, novo: Boolean, espera: Int = 700, leitura: Int = espera): Fluxo {
+        val c=Controle(ip,hd,acesso,novo,espera,leitura=leitura)
         pendentes.add(c)
         try {
             if (!ativa()) throw Ausente()
@@ -27,12 +27,13 @@ class Busca(private val conta: Conta,private val ativa: ()->Boolean) {
         finally { pendentes.remove(c) }
     }
 
-    fun localizar(ultimo: String, hd: Boolean, local: Inet4Address?, salvar: (String)->Unit): Fluxo {
-        try { return tentar(ultimo,hd,ultimo!=conta.ip,
-            if (local?.hostAddress?.substringBeforeLast('.')==ultimo.substringBeforeLast('.')) 700 else 4000) }
+    fun localizar(ultimo: String, hd: Boolean, local: Inet4Address?, varrer: Boolean, salvar: (String)->Unit): Fluxo {
+        // Conectar é rápido, mas a câmera às vezes demora a responder: desistir cedo custava varrer a rede inteira.
+        val perto=local?.hostAddress?.substringBeforeLast('.')==ultimo.substringBeforeLast('.')
+        try { return tentar(ultimo,hd,ultimo!=conta.ip,if (perto) 1000 else 4000,if (perto) 2500 else 4000) }
         catch (e: Recusada) { throw e }
         catch (_: Exception) {}
-        if (local==null || !ativa()) throw Ausente()
+        if (!varrer || local==null || !ativa()) throw Ausente()
         val prefixo=local.hostAddress!!.substringBeforeLast('.')
         val indice=AtomicInteger(1)
         val achado=AtomicReference<Pair<String,Fluxo>?>(null)
